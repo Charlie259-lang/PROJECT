@@ -455,7 +455,12 @@
             </button>
         </div>
 
-        <section id="provider-minerapay" class="provider-content active">
+        <div class="card excel-import-card">
+<div class="card-title">📊 Global Import Zonamain</div>
+<p style="font-size:15px;color:var(--text-secondary)">Upload sekali untuk XPAY Pending dan P2MIH Failed. Format output lama tetap sama.</p>
+<div class="excel-upload-row"><input class="excel-file-input" id="globalZonamainFile" type="file" accept=".csv,.xls,.xlsx,.xlsm" onchange="importGlobalZonamain(event)"><label class="btn btn-success" for="globalZonamainFile">📂 Import / Update Excel</label><button class="btn btn-secondary" type="button" onclick="clearGlobalZonamain()">🧹 Hapus Data</button></div>
+<div class="excel-status" id="globalZonamainStatus" role="status">Belum ada data Zonamain yang dimuat.</div></div>
+<section id="provider-minerapay" class="provider-content active">
         <nav class="tabs">
             <button class="tab-btn failed-mode active" onclick="switchTab('failed')"><span>❌</span> Failed Status</button>
             <button class="tab-btn pending-mode" onclick="switchTab('pending')"><span>⏳</span> Pending Status</button>
@@ -597,21 +602,7 @@
 
             <!-- XPAY PENDING -->
             <div id="xpay-tab-pending" class="xpay-tab-content">
-                <div class="card excel-import-card">
-                    <div class="card-title">📊 Import Excel Transaksi WD untuk Ambil User ID</div>
-                    <p style="font-size:15px;color:var(--text-secondary);margin-bottom:4px;">
-                        Pilih file Excel transaksi WD. Sistem otomatis mencocokkan <strong>ORDER ID</strong> dengan data pending XPAY,
-                        lalu mengisi <strong>User ID</strong> pada kolom C format <strong>Cash Out / WITHDRAW</strong>.
-                    </p>
-                    <div class="excel-upload-row">
-                        <input class="excel-file-input" id="xpayExcelFile" type="file" accept=".xlsx,.xls,.xlsm" onchange="handleXPayExcelFile(event)">
-                        <label for="xpayExcelFile" class="btn btn-success"><span>📂</span> Pilih File Excel</label>
-                        <button class="btn btn-secondary" type="button" onclick="clearXPayExcelLookup()"><span>🧹</span> Hapus Data Excel</button>
-                    </div>
-                    <div class="excel-status" id="xpayExcelStatus">
-                        Belum ada Excel yang dimuat. Tanpa Excel, kolom User ID pada Cash Out / WITHDRAW tetap dikosongkan.
-                    </div>
-                </div>
+                
 
                 <div class="card">
                     <div class="card-title">📥 Input Data XPAY Pending</div>
@@ -690,21 +681,7 @@
             </nav>
 
             <div id="p2mih-tab-failed" class="tab-content active">
-            <div class="card excel-import-card">
-                <div class="card-title">📊 Import Data Zonamain untuk Ambil User ID</div>
-                <p style="font-size:15px;color:var(--text-secondary);margin-bottom:4px;">
-                    Pilih hasil export transaksi WD dari Zonamain dalam format <strong>CSV / XLS / XLSX / XLSM</strong>.
-                    Sistem akan mencocokkan <strong>ORDER ID / LIT</strong> dengan data P2MIH dan otomatis mengisi <strong>User ID pada Kolom B</strong>.
-                </p>
-                <div class="excel-upload-row">
-                    <input class="excel-file-input" id="p2mihZonamainFile" type="file" accept=".csv,.xlsx,.xls,.xlsm" onchange="handleP2MIHZonamainFile(event)">
-                    <label for="p2mihZonamainFile" class="btn btn-success"><span>📂</span> Pilih Export Zonamain</label>
-                    <button class="btn btn-secondary" type="button" onclick="clearP2MIHZonamainLookup()"><span>🧹</span> Hapus Data Zonamain</button>
-                </div>
-                <div class="excel-status" id="p2mihZonamainStatus">
-                    Belum ada data Zonamain yang dimuat. Tanpa data Zonamain, Kolom B (User ID) akan dikosongkan.
-                </div>
-            </div>
+            
 
             <div class="card">
                 <div class="card-title">📥 Input Data P2MIH Failed</div>
@@ -1734,7 +1711,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
 
         function detectP2MIHOrderColumn(rows) {
             const headerNames = new Set([
-                'ORDER ID', 'ORDERID', 'TX ID', 'TXID',
+                'ORDER', 'ORDER ID', 'ORDERID', 'TX ID', 'TXID',
                 'TRANSACTION ID', 'TRANSACTIONID', 'ORDER NO', 'ORDER NUMBER'
             ]);
 
@@ -2486,6 +2463,44 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
         window.copyQRISResult = copyQRISResult;
         window.processQRIS = processQRIS;
         window.fallbackCopy = fallbackCopy;
-    </script>
+    
+let globalImportVersion = 0;
+function globalStatus(message,type='') {
+ const el=document.getElementById('globalZonamainStatus'); el.className='excel-status'+(type?' '+type:''); el.textContent=message;
+}
+function collectGlobalRows(rows,map,conflicts) {
+ const order=detectP2MIHOrderColumn(rows), user=detectP2MIHUserIdColumn(rows);
+ if(order<0 || user<0 || order===user) return;
+ for(const row of rows){
+  const key=normalizeP2MIHOrderId(row[order]), value=String(row[user]??'').trim();
+  if(!/^LIT-[A-Z0-9-]+$/.test(key)||!value||conflicts.has(key)) continue;
+  if(map.has(key)&&map.get(key)!==value){map.delete(key);conflicts.add(key);} else map.set(key,value);
+ }
+}
+function applyGlobalLookup(map,name){
+ xpayUserIdByOrder=p2mihUserIdByOrder=map;
+ xpayExcelFileName=p2mihZonamainFileName=name;
+ // Reprocess existing inputs so previous output cannot retain stale IDs.
+ if(document.getElementById('inputXPayPending').value.trim()) processXPayPendingMode();
+ if(document.getElementById('inputP2MIHFailed').value.trim()) processP2MIHFailed();
+}
+async function importGlobalZonamain(event){
+ const input=event.target,file=input.files[0]; if(!file)return;
+ const version=++globalImportVersion;
+ globalStatus('Membaca '+file.name+'...');
+ try{
+  const map=new Map(), conflicts=new Set();
+  if(/\.csv$/i.test(file.name)) collectGlobalRows(parseDelimitedTextLite(await file.text()),map,conflicts);
+  else {const XLSX=await ensureXLSXLoaded();const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});for(const name of wb.SheetNames)collectGlobalRows(XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:false,blankrows:false}),map,conflicts);}
+  if(version!==globalImportVersion)return;
+  if(!map.size&&!conflicts.size)throw new Error('Kolom ORDER dan USER ID tidak ditemukan atau tidak berisi pasangan valid.');
+  applyGlobalLookup(map,file.name);
+  globalStatus(file.name+' | '+map.size+' Order ID valid | '+conflicts.size+' konflik User ID (tidak digunakan)'+(conflicts.size?' | '+[...conflicts].slice(0,20).join(', '):''),conflicts.size?'warning':'success');
+ }catch(e){if(version===globalImportVersion)globalStatus('Gagal import: '+e.message+' Data sebelumnya tetap dipertahankan ('+xpayUserIdByOrder.size+' Order ID).','error');}
+ finally{input.value='';}
+}
+function clearGlobalZonamain(){++globalImportVersion;applyGlobalLookup(new Map(),'');globalStatus('Data Zonamain telah dihapus.');}
+
+</script>
 </body>
 </html>
