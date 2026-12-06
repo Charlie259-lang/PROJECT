@@ -965,8 +965,56 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
             if (selectedTab) selectedTab.classList.add('active');
         }
         function cleanPaymentMethod(method) { return method ? method.replace(/^Bank\s+/i, '').trim().toUpperCase() : ''; }
-        function cleanAmount(amount) { return amount ? amount.replace(/Rp/gi, '').trim() : ''; }
+        function cleanAmount(amount) { return groupedAmount(amount); }
         
+
+        // Validation V2 — diagnostics are separate from copyable output.
+        function strictAmount(value) {
+            let v=String(value??'').trim().replace(/^Rp\.?\s*/i,'').replace(/,-$/,'').trim();
+            if (/^\d+$/.test(v)) return v.replace(/^0+(?=\d)/,'');
+            if (/^\d{1,3}(\.\d{3})+(,00?)?$/.test(v)) return v.replace(/,00?$/,'').replace(/\./g,'');
+            if (/^\d{1,3}(,\d{3})+(\.00?)?$/.test(v)) return v.replace(/\.00?$/,'').replace(/,/g,'');
+            if (/^\d+[,.]00?$/.test(v)) return v.replace(/[,.]00?$/,'');
+            return '';
+        }
+        function groupedAmount(v) { return strictAmount(v).replace(/\B(?=(\d{3})+(?!\d))/g,','); }
+        function validateBatch(id, rows, inspect, unit='Baris') {
+            const records=rows.map((row,i)=>({row,i,...inspect(row)}));
+            const counts=new Map();
+            for(const r of records) if(r.key && !r.skip) { const k=r.key.toUpperCase(); counts.set(k,(counts.get(k)||0)+1); }
+            const errors=[]; const valid=[];
+            for(const r of records) {
+                if(r.skip) continue;
+                const reasons=r.errors||[];
+                if(r.key && counts.get(r.key.toUpperCase())>1) reasons.push('Order ID duplikat: '+r.key+' (semua kemunculan ditahan; periksa nominal)');
+                if(reasons.length) errors.push(`${unit} ${r.i+1}: ${reasons.join('; ')}`); else valid.push(r.row);
+            }
+            const input=document.getElementById(id);
+            let panel=document.getElementById('validation-'+id);
+            if(!panel){panel=document.createElement('div');panel.id='validation-'+id;panel.style.cssText='margin:10px 0;padding:12px;border:1px solid #8b5cf6;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;font-size:13px';input.insertAdjacentElement('afterend',panel);}
+            panel.textContent=`Validasi: ${valid.length} valid | ${errors.length} bermasalah | ${records.filter(r=>r.skip).length} dilewati (status berbeda)`+(errors.length?'\n'+errors.join('\n'):'');
+            return valid;
+        }
+        function tabCheck(line,min,statusIndex,status,keyIndex,required,amounts){
+            if(!line.trim()) return {skip:true};
+            const f=line.split('\t').map(x=>x.trim()); const errors=[];
+            if(f.length<min) errors.push('Jumlah kolom kurang (minimal '+min+')');
+            if(f.length>=min && f[statusIndex] && f[statusIndex].toLowerCase()!==status.toLowerCase()) return {skip:true};
+            if(!f[statusIndex]) errors.push('Status kosong');
+            for(const [i,label] of required) if(!f[i]) errors.push(label+' kosong');
+            for(const [i,label] of amounts) if(!strictAmount(f[i])) errors.push(label+' kosong atau format tidak valid');
+            return {key:f[keyIndex],errors};
+        }
+        function checkXPay(block,failed){
+            const key=block.find(x=>/^LIT-[A-Za-z0-9-]+$/i.test(x));const errors=[];
+            const isFailed=block.some(x=>/FAILED/i.test(x));
+            if(key && isFailed!==failed) return {skip:true};
+            if(!key) errors.push('Order ID tidak ditemukan');
+            if(!strictAmount(findXPayDateAmount(block))) errors.push('Nominal kosong atau tidak valid');
+            if(!(failed?parseXPayFailedBlock(block):parseXPayPendingBlockData(block))) errors.push('Struktur transaksi tidak lengkap (periksa tanggal, rekening/nama atau referensi/waktu)');
+            return {key,errors};
+        }
+
         // Mapping kode virtual account untuk E-WALLET
         function getVirtualAccountCode(paymentMethod) {
             const method = paymentMethod.toUpperCase();
@@ -981,7 +1029,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
         
         // Proses failed
         function processLines(input, statusFilter, mode) {
-            const lines = input.split('\n').filter(l => l.trim());
+            const lines = validateBatch(mode==='failed'?'inputFailed':'inputPending',input.split(/\r?\n/),line=>tabCheck(line,mode==='failed'?8:9,1,statusFilter,3,mode==='failed'?[[3,'Order ID'],[4,'Payment'],[5,'Rekening'],[6,'Nama']]:[[0,'Waktu'],[3,'Order ID']],mode==='failed'?[[7,'Nominal']]:[[7,'Nominal'],[8,'Fee']]));
             const results = []; let filteredCount = 0;
             lines.forEach((line, idx) => {
                 const fields = line.split('\t');
@@ -1078,8 +1126,8 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
             if (success) showToast('✅ Berhasil disalin!');
             else showToast('❌ Gagal menyalin, silakan copy manual', 'warning');
         }
-        function processFailed() { const input = document.getElementById('inputFailed').value.trim(); if(!input) { showToast('⚠️ Paste data dulu!','warning'); return; } setLoading(document.getElementById('btnFailed'),document.getElementById('barFailed')); setTimeout(()=>{ const res = processLines(input,'failed','failed'); showStats('failed',res.total,res.filtered,res.output.length); showOutput('failed',res.output); finishLoading(document.getElementById('btnFailed'),document.getElementById('barFailed')); if(res.output.length) showToast('🎉 Data diproses!'); },500); }
-        function processPending() { const input = document.getElementById('inputPending').value.trim(); if(!input) { showToast('⚠️ Paste data dulu!','warning'); return; } setLoading(document.getElementById('btnPending'),document.getElementById('barPending')); setTimeout(()=>{ const res = processLines(input,'pending','pending'); showStats('pending',res.total,res.filtered,res.output.length); showOutput('pending',res.output); finishLoading(document.getElementById('btnPending'),document.getElementById('barPending')); if(res.output.length) showToast('🎉 Data diproses!'); },500); }
+        function processFailed() { const input = document.getElementById('inputFailed').value; if(!input) { showToast('⚠️ Paste data dulu!','warning'); return; } setLoading(document.getElementById('btnFailed'),document.getElementById('barFailed')); setTimeout(()=>{ const res = processLines(input,'failed','failed'); showStats('failed',res.total,res.filtered,res.output.length); showOutput('failed',res.output); finishLoading(document.getElementById('btnFailed'),document.getElementById('barFailed')); if(res.output.length) showToast('🎉 Data diproses!'); },500); }
+        function processPending() { const input = document.getElementById('inputPending').value; if(!input) { showToast('⚠️ Paste data dulu!','warning'); return; } setLoading(document.getElementById('btnPending'),document.getElementById('barPending')); setTimeout(()=>{ const res = processLines(input,'pending','pending'); showStats('pending',res.total,res.filtered,res.output.length); showOutput('pending',res.output); finishLoading(document.getElementById('btnPending'),document.getElementById('barPending')); if(res.output.length) showToast('🎉 Data diproses!'); },500); }
 
         // QRIS REPORT MODULE (DENGAN LAMPIRAN - KOLOM KE-7)
         let currentQRISData = [];
@@ -1104,7 +1152,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
 
         function processQRISData(rawText) {
             if (!rawText.trim()) return [];
-            const lines = rawText.split(/\r?\n/);
+            const lines = validateBatch('inputQRIS',rawText.split(/\r?\n/),line=>tabCheck(line,6,5,'PENDING',2,[[0,'Tanggal'],[1,'User ID'],[2,'Order ID'],[4,'Metode']],[[3,'Nominal']]));
             const results = [];
             for (let line of lines) {
                 line = line.trim();
@@ -1159,7 +1207,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
 
         // Proses QRIS (urutan asli, tanpa reverse)
         function processQRIS() {
-            const input = document.getElementById('inputQRIS').value.trim();
+            const input = document.getElementById('inputQRIS').value;
             if (!input) { showToast('⚠️ Paste data dulu!','warning'); return; }
             const btn = document.getElementById('btnQRIS'); const bar = document.getElementById('barQRIS');
             setLoading(btn, bar);
@@ -1388,14 +1436,11 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
 
             // Jika data tidak memiliki penomoran, perlakukan seluruh input sebagai satu transaksi.
             if (!foundNumberMarker) return [lines];
-            return blocks.filter(block => block.some(line => /^LIT-/i.test(line)));
+            return blocks;
         }
 
         function formatXPayAmount(value, makeNegative = false) {
-            const digits = String(value || '').replace(/[^\d]/g, '');
-            if (!digits) return '';
-            const formatted = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-            return makeNegative ? `-${formatted}` : formatted;
+            const v=groupedAmount(value); return v?(makeNegative?'-':'')+v:'';
         }
 
         function findXPayIsoDate(block) {
@@ -1477,7 +1522,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
         }
 
         function processXPayFailedMode() {
-            const input = document.getElementById('inputXPayFailed').value.trim();
+            const input = document.getElementById('inputXPayFailed').value;
             if (!input) {
                 showToast('⚠️ Paste data XPAY dulu!', 'warning');
                 return;
@@ -1490,7 +1535,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
             setTimeout(() => {
                 const blocks = splitXPayBlocks(input);
                 // Samakan urutan dengan MINERAPAY: data paling bawah menjadi output paling atas.
-                const output = blocks.map(parseXPayFailedBlock).filter(Boolean).reverse();
+                const output = validateBatch('inputXPayFailed',blocks,b=>checkXPay(b,true),'Blok').map(parseXPayFailedBlock).filter(Boolean).reverse();
                 const skipped = Math.max(0, blocks.length - output.length);
 
                 document.getElementById('xpayFailedTotal').textContent = blocks.length;
@@ -1511,7 +1556,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
         }
 
         function processXPayPendingMode() {
-            const input = document.getElementById('inputXPayPending').value.trim();
+            const input = document.getElementById('inputXPayPending').value;
             if (!input) {
                 showToast('⚠️ Paste data XPAY dulu!', 'warning');
                 return;
@@ -1524,7 +1569,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
             setTimeout(() => {
                 const blocks = splitXPayBlocks(input);
                 // Samakan urutan dengan MINERAPAY untuk kedua output pending.
-                const parsed = blocks.map(parseXPayPendingBlockData).filter(Boolean).reverse();
+                const parsed = validateBatch('inputXPayPending',blocks,b=>checkXPay(b,false),'Blok').map(parseXPayPendingBlockData).filter(Boolean).reverse();
                 const parsedWithUsers = parsed.map(item => ({ ...item, userId: lookupXPayUserId(item.txid) }));
                 const rekapOutput = parsedWithUsers.map(buildXPayPendingRekapRow);
                 const cashoutOutput = parsedWithUsers.map(buildXPayPendingCashoutRow);
@@ -2034,7 +2079,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
         }
 
         function processP2MIHDepositReport() {
-            const input = document.getElementById('inputP2MIHDepositReport').value.trim();
+            const input = document.getElementById('inputP2MIHDepositReport').value;
             if (!input) {
                 showToast('⚠️ Paste data report deposit P2MIH dulu!', 'warning');
                 return;
@@ -2048,6 +2093,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
                 let items = parseP2MIHDepositLabeledInput(input);
                 if (!items.length) items = parseP2MIHDepositTabInput(input);
 
+                items = validateBatch('inputP2MIHDepositReport',items.length?items:[{}],item=>({key:item.orderId&&item.orderId!=='-'?item.orderId:'',errors:[!item.userId?'User ID kosong':null,!item.rrn?'RRN kosong':null,!item.nominal?'Nominal kosong atau tidak valid':null,!item.proofs?.length?'Bukti kosong':null].filter(Boolean)}),'Transaksi terbaca');
                 currentP2MIHDepositReportData = items;
                 const totalProofs = items.reduce((sum, item) => sum + item.proofs.length, 0);
                 const incomplete = items.filter(item => !item.userId || !item.rrn || !item.nominal || !item.proofs.length).length;
@@ -2101,42 +2147,15 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
         }
 
         function formatP2MIHPendingAmount(value) {
-            let raw = String(value ?? '').trim().replace(/\s/g, '').replace(/Rp/gi, '');
-            if (!raw) return '';
-
-            if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw)) {
-                raw = raw.replace(/\./g, '').replace(/,\d{1,2}$/, '');
-            } else if (/^\d+(?:,\d{1,2})$/.test(raw)) {
-                raw = raw.replace(/,\d{1,2}$/, '');
-            } else {
-                raw = raw.replace(/[^0-9]/g, '');
-            }
-
-            const number = parseInt(raw, 10);
-            if (!Number.isFinite(number)) return '';
-            return number.toLocaleString('en-US');
+            return groupedAmount(value);
         }
 
         function formatP2MIHAmount(value) {
-            let raw = String(value ?? '').trim().replace(/\s/g, '').replace(/Rp/gi, '');
-            if (!raw) return '';
-
-            // Format Indonesia: 202.000,00 / 1.200.000,00 / 202000,00
-            if (/^-?\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw)) {
-                raw = raw.replace(/\./g, '').replace(/,\d{1,2}$/, '');
-            } else if (/^-?\d+(?:,\d{1,2})$/.test(raw)) {
-                raw = raw.replace(/,\d{1,2}$/, '');
-            } else {
-                raw = raw.replace(/[^0-9-]/g, '');
-            }
-
-            const number = Math.abs(parseInt(raw, 10));
-            if (!Number.isFinite(number)) return '';
-            return '-' + number.toLocaleString('en-US');
+            const v=groupedAmount(value); return v?'-'+v:'';
         }
 
         function processP2MIHFailed() {
-            const input = document.getElementById('inputP2MIHFailed').value.trim();
+            const input = document.getElementById('inputP2MIHFailed').value;
             if (!input) {
                 showToast('⚠️ Paste data P2MIH dulu!', 'warning');
                 return;
@@ -2147,7 +2166,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
             setLoading(btn, bar);
 
             setTimeout(() => {
-                const lines = input.split(/\r?\n/).filter(line => line.trim());
+                const lines = validateBatch('inputP2MIHFailed',input.split(/\r?\n/),line=>tabCheck(line,14,13,'REJECTED',10,[[10,'Order ID'],[4,'Payment'],[2,'Rekening'],[3,'Nama']],[[6,'Nominal']]));
                 const results = [];
                 let rejectedCount = 0;
 
@@ -2356,7 +2375,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
         }
 
         function processP2MIHPending() {
-            const input = document.getElementById('inputP2MIHPending').value.trim();
+            const input = document.getElementById('inputP2MIHPending').value;
             if (!input) {
                 showToast('⚠️ Paste data P2MIH Pending dulu!', 'warning');
                 return;
@@ -2367,7 +2386,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
             setLoading(btn, bar);
 
             setTimeout(() => {
-                const lines = input.split(/\r?\n/).filter(line => line.trim());
+                const lines = validateBatch('inputP2MIHPending',input.split(/\r?\n/),line=>tabCheck(line,15,13,'PENDING',10,[[10,'Order ID'],[14,'Waktu']],[[6,'Nominal'],[7,'Fee']]));
                 const results = [];
                 let pendingCount = 0;
 
