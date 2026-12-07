@@ -480,6 +480,7 @@
                 </div>
             </div>
             <div class="stats hidden" id="statsFailed">
+                <div class="stat-card"><div class="stat-value" style="font-size:clamp(18px,2.5vw,28px);overflow-wrap:anywhere" id="nominalFailed">Rp 0</div><div class="stat-label">Total Nominal Valid</div></div>
                 <div class="stat-card"><div class="stat-value" id="failedTotal">0</div><div class="stat-label">Total Baris</div></div>
                 <div class="stat-card"><div class="stat-value" id="failedFiltered">0</div><div class="stat-label">Status Failed</div></div>
                 <div class="stat-card"><div class="stat-value" id="failedProcessed">0</div><div class="stat-label">Diproses</div></div>
@@ -507,6 +508,7 @@
                 </div>
             </div>
             <div class="stats hidden" id="statsPending">
+                <div class="stat-card"><div class="stat-value" style="font-size:clamp(18px,2.5vw,28px);overflow-wrap:anywhere" id="nominalPending">Rp 0</div><div class="stat-label">Total Nominal Valid</div></div>
                 <div class="stat-card"><div class="stat-value" id="pendingTotal">0</div><div class="stat-label">Total Baris</div></div>
                 <div class="stat-card"><div class="stat-value" id="pendingFiltered">0</div><div class="stat-label">Status Pending</div></div>
                 <div class="stat-card"><div class="stat-value" id="pendingProcessed">0</div><div class="stat-label">Diproses</div></div>
@@ -579,6 +581,7 @@
                 </div>
 
                 <div class="stats hidden" id="statsXPayFailed">
+                <div class="stat-card"><div class="stat-value" style="font-size:clamp(18px,2.5vw,28px);overflow-wrap:anywhere" id="nominalXPayFailed">Rp 0</div><div class="stat-label">Total Nominal Valid</div></div>
                     <div class="stat-card"><div class="stat-value" id="xpayFailedTotal">0</div><div class="stat-label">Total Blok</div></div>
                     <div class="stat-card"><div class="stat-value" id="xpayFailedProcessed">0</div><div class="stat-label">Diproses</div></div>
                     <div class="stat-card"><div class="stat-value" id="xpayFailedSkipped">0</div><div class="stat-label">Dilewati</div></div>
@@ -619,6 +622,7 @@
                 </div>
 
                 <div class="stats hidden" id="statsXPayPending">
+                <div class="stat-card"><div class="stat-value" style="font-size:clamp(18px,2.5vw,28px);overflow-wrap:anywhere" id="nominalXPayPending">Rp 0</div><div class="stat-label">Total Nominal Valid</div></div>
                     <div class="stat-card"><div class="stat-value" id="xpayPendingTotal">0</div><div class="stat-label">Total Blok</div></div>
                     <div class="stat-card"><div class="stat-value" id="xpayPendingProcessed">0</div><div class="stat-label">Diproses</div></div>
                     <div class="stat-card"><div class="stat-value" id="xpayPendingSkipped">0</div><div class="stat-label">Dilewati</div></div>
@@ -697,6 +701,7 @@
             </div>
 
             <div class="stats hidden" id="statsP2MIHFailed">
+                <div class="stat-card"><div class="stat-value" style="font-size:clamp(18px,2.5vw,28px);overflow-wrap:anywhere" id="nominalP2MIHFailed">Rp 0</div><div class="stat-label">Total Nominal Valid</div></div>
                 <div class="stat-card"><div class="stat-value" id="p2mihFailedTotal">0</div><div class="stat-label">Total Baris</div></div>
                 <div class="stat-card"><div class="stat-value" id="p2mihFailedFiltered">0</div><div class="stat-label">Status REJECTED</div></div>
                 <div class="stat-card"><div class="stat-value" id="p2mihFailedProcessed">0</div><div class="stat-label">Diproses</div></div>
@@ -740,6 +745,7 @@
                 </div>
 
                 <div class="stats hidden" id="statsP2MIHPending">
+                <div class="stat-card"><div class="stat-value" style="font-size:clamp(18px,2.5vw,28px);overflow-wrap:anywhere" id="nominalP2MIHPending">Rp 0</div><div class="stat-label">Total Nominal Valid</div></div>
                     <div class="stat-card"><div class="stat-value" id="p2mihPendingTotal">0</div><div class="stat-label">Total Baris</div></div>
                     <div class="stat-card"><div class="stat-value" id="p2mihPendingFiltered">0</div><div class="stat-label">Status PENDING</div></div>
                     <div class="stat-card"><div class="stat-value" id="p2mihPendingProcessed">0</div><div class="stat-label">Diproses</div></div>
@@ -1051,7 +1057,17 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
             document.getElementById(`${prefix}Processed`).textContent = processed;
             document.getElementById(`stats${mode.charAt(0).toUpperCase() + mode.slice(1)}`).classList.remove('hidden');
         }
+        function showNominalTotal(mode, rows, column) {
+            let total = 0n;
+            for (const row of rows) {
+                const raw = String(row.split('\t')[column] ?? '').trim().replace(/^-/, '');
+                const amount = strictAmount(raw);
+                if (amount !== '') total += BigInt(amount);
+            }
+            document.getElementById('nominal' + mode).textContent = 'Rp ' + total.toLocaleString('id-ID');
+        }
         function showOutput(mode, outputArray) {
+            if (mode === 'failed' || mode === 'pending') showNominalTotal(mode === 'failed' ? 'Failed' : 'Pending', outputArray, mode === 'failed' ? 6 : 2);
             const el = document.getElementById(`output${mode.charAt(0).toUpperCase() + mode.slice(1)}`);
             if (outputArray.length) el.textContent = outputArray.join('\n');
             else el.innerHTML = `<em style="color:#ff6b6b;">❌ Tidak ditemukan data dengan status "${mode}"</em>`;
@@ -1518,6 +1534,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
                 document.getElementById('xpayFailedTotal').textContent = blocks.length;
                 document.getElementById('xpayFailedProcessed').textContent = output.length;
                 document.getElementById('xpayFailedSkipped').textContent = skipped;
+                showNominalTotal('XPayFailed', output, 6);
                 document.getElementById('statsXPayFailed').classList.remove('hidden');
 
                 const outputElement = document.getElementById('outputXPayFailed');
@@ -1559,6 +1576,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
                 document.getElementById('xpayPendingSkipped').textContent = skipped;
                 document.getElementById('xpayPendingMatched').textContent = matched;
                 document.getElementById('xpayPendingUnmatched').textContent = unmatched;
+                showNominalTotal('XPayPending', rekapOutput, 2);
                 document.getElementById('statsXPayPending').classList.remove('hidden');
                 renderXPayLookupInfo(parsedWithUsers);
 
@@ -2183,6 +2201,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
                 document.getElementById('p2mihFailedProcessed').textContent = output.length;
                 document.getElementById('p2mihFailedMatched').textContent = matched;
                 document.getElementById('p2mihFailedUnmatched').textContent = unmatched;
+                showNominalTotal('P2MIHFailed', output, 6);
                 document.getElementById('statsP2MIHFailed').classList.remove('hidden');
                 renderP2MIHLookupInfo(results);
 
@@ -2394,6 +2413,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
                 document.getElementById('p2mihPendingTotal').textContent = lines.length;
                 document.getElementById('p2mihPendingFiltered').textContent = pendingCount;
                 document.getElementById('p2mihPendingProcessed').textContent = output.length;
+                showNominalTotal('P2MIHPending', output, 2);
                 document.getElementById('statsP2MIHPending').classList.remove('hidden');
 
                 const outputElement = document.getElementById('outputP2MIHPending');
