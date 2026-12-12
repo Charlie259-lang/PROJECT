@@ -456,9 +456,13 @@
         </div>
 
         <div class="card excel-import-card">
-<div class="card-title">📊 Global Import Zonamain</div>
+<div class="card-title">📊 Global Import Zonamain — History 7 Hari</div>
+<div class="excel-upload-row"><button class="btn btn-secondary" onclick="selectPeriod('today')">Hari Ini</button><button class="btn btn-secondary" onclick="selectPeriod('yesterday')">Kemarin</button><label for="historyDate">Pilih Tanggal</label><input id="historyDate" type="date" style="color-scheme:dark;padding:8px" onchange="selectPeriod(this.value)"></div>
 
-<div class="excel-upload-row"><input class="excel-file-input" id="globalZonamainFile" type="file" accept=".csv,.xls,.xlsx,.xlsm" onchange="importGlobalZonamain(event)"><label class="btn btn-success" for="globalZonamainFile">📂 Import / Update Excel</label><button class="btn btn-secondary" type="button" onclick="clearGlobalZonamain()">🧹 Hapus Data</button></div>
+<div class="excel-upload-row"><input class="excel-file-input" id="globalZonamainFile" multiple type="file" accept=".csv,.xls,.xlsx,.xlsm" onchange="importGlobalZonamain(event)"><label class="btn btn-success" for="globalZonamainFile">📂 Import / Update Excel</label><button class="btn btn-secondary" type="button" onclick="clearGlobalZonamain()">🧹 Hapus Data</button></div>
+<div id="hybridDrop" style="border:1px dashed #a78bfa;padding:12px;margin:10px 0;border-radius:8px;text-align:center">Tarik file Excel / CSV ke sini</div>
+<textarea id="hybridPaste" rows="4" style="width:100%;box-sizing:border-box" placeholder="Paste tabel Zonamain atau pasangan Order ID dan User ID (dipisahkan TAB)"></textarea>
+<div class="excel-upload-row"><button class="btn btn-success" onclick="smartPaste()">Smart Paste / Simpan ID</button><button class="btn btn-secondary" onclick="copyMissing()">Copy Order ID Belum Ditemukan</button></div><small>Database lokal • 7 hari kalender WIB • Data tanpa tanggal masuk ke periode pilihan • Simpan hanya Order ID dan User ID</small>
 <div class="excel-status" id="globalZonamainStatus" role="status">Belum ada data Zonamain yang dimuat.</div></div>
 <section id="provider-minerapay" class="provider-content active">
         <nav class="tabs">
@@ -1565,6 +1569,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
                 // Samakan urutan dengan MINERAPAY untuk kedua output pending.
                 const parsed = validateBatch('inputXPayPending',blocks,b=>checkXPay(b,false),'Blok').map(parseXPayPendingBlockData).filter(Boolean).reverse();
                 const parsedWithUsers = parsed.map(item => ({ ...item, userId: lookupXPayUserId(item.txid) }));
+                missingX=parsedWithUsers.filter(i=>!i.userId).map(i=>i.txid);
                 const rekapOutput = parsedWithUsers.map(buildXPayPendingRekapRow);
                 const cashoutOutput = parsedWithUsers.map(buildXPayPendingCashoutRow);
                 const skipped = Math.max(0, blocks.length - parsedWithUsers.length);
@@ -2192,6 +2197,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
 
                 // Samakan dengan formatter lain: data paling bawah menjadi output paling atas.
                 results.sort((a, b) => b.idx - a.idx);
+                missingP=results.filter(i=>!i.userId).map(i=>i.txid);
                 const output = results.map(item => item.line);
                 const matched = p2mihUserIdByOrder.size ? results.filter(item => item.userId).length : 0;
                 const unmatched = p2mihUserIdByOrder.size ? results.length - matched : 0;
@@ -2408,6 +2414,7 @@ https://sleekshot.app/v/ucTW1pU7uSqW"></textarea>
                 });
 
                 results.sort((a, b) => b.idx - a.idx);
+                missingP=results.filter(i=>!i.userId).map(i=>i.txid);
                 const output = results.map(item => item.line);
 
                 document.getElementById('p2mihPendingTotal').textContent = lines.length;
@@ -2504,23 +2511,34 @@ function applyGlobalLookup(map,name){
  if(document.getElementById('inputXPayPending').value.trim()) processXPayPendingMode();
  if(document.getElementById('inputP2MIHFailed').value.trim()) processP2MIHFailed();
 }
-async function importGlobalZonamain(event){
- const input=event.target,file=input.files[0]; if(!file)return;
- const version=++globalImportVersion;
- globalStatus('Membaca '+file.name+'...');
- try{
-  const map=new Map(), conflicts=new Set();
-  if(/\.csv$/i.test(file.name)) collectGlobalRows(parseDelimitedTextLite(await file.text()),map,conflicts);
-  else {const XLSX=await ensureXLSXLoaded();const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});for(const name of wb.SheetNames)collectGlobalRows(XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:false,blankrows:false}),map,conflicts);}
-  if(version!==globalImportVersion)return;
-  if(!map.size&&!conflicts.size)throw new Error('Kolom ORDER dan USER ID tidak ditemukan atau tidak berisi pasangan valid.');
-  applyGlobalLookup(map,file.name);
-  globalStatus(file.name+' | '+map.size+' Order ID valid | '+conflicts.size+' konflik User ID (tidak digunakan)'+(conflicts.size?' | '+[...conflicts].slice(0,20).join(', '):''),conflicts.size?'warning':'success');
- }catch(e){if(version===globalImportVersion)globalStatus('Gagal import: '+e.message+' Data sebelumnya tetap dipertahankan ('+xpayUserIdByOrder.size+' Order ID).','error');}
- finally{input.value='';}
-}
-function clearGlobalZonamain(){++globalImportVersion;applyGlobalLookup(new Map(),'');globalStatus('Data Zonamain telah dihapus.');}
-
+let hybridMap=new Map(), hybridConflicts=new Set(), hybridDay='', hybridDB, hybridReady, history=new Map(), followToday=true, lastToday='';
+const dayWIB=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+function offsetDay(n){const d=new Date(dayWIB()+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+function allowed(d){return /^\d{4}-\d{2}-\d{2}$/.test(d)&&d>=offsetDay(-6)&&d<=dayWIB();}
+function dateOf(v){const t=String(v??'').trim();let m=t.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:\s|T|$)/);if(!m){const x=t.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:\s|$)/);if(x)m=[x[0],x[3],x[2],x[1]];}if(!m)return '';const d=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');const dt=new Date(d+'T00:00:00Z');return !isNaN(dt)&&dt.toISOString().slice(0,10)===d?d:'';}
+function dbAction(mode,fn){return new Promise((resolve,reject)=>{const tx=hybridDB.transaction('daily',mode);const req=fn(tx.objectStore('daily'));tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}
+function persist(){return dbAction('readwrite',st=>st.put([...history].map(([day,v])=>[day,{entries:[...v.map],conflicts:[...v.conflicts]}]),'history-v6'));}
+function bucket(h,d){if(!h.has(d))h.set(d,{map:new Map(),conflicts:new Set()});return h.get(d);}
+function cloneHistory(){return new Map([...history].map(([d,v])=>[d,{map:new Map(v.map),conflicts:new Set(v.conflicts)}]));}
+function refreshHybrid(){const v=bucket(history,hybridDay);hybridMap=v.map;hybridConflicts=v.conflicts;const el=document.getElementById('historyDate');el.min=offsetDay(-6);el.max=dayWIB();el.value=hybridDay;applyGlobalLookup(new Map(hybridMap),'Database '+hybridDay);globalStatus(`${hybridDay} | ${hybridMap.size} Order ID valid | ${hybridConflicts.size} konflik (tidak digunakan)`,hybridConflicts.size?'warning':'success');}
+async function checkDay(){const today=dayWIB();if(lastToday===today)return;lastToday=today;++globalImportVersion;for(const d of history.keys())if(!allowed(d))history.delete(d);if(followToday||!allowed(hybridDay))hybridDay=today;refreshHybrid();await persist();}
+async function selectPeriod(p){try{await hybridReady;await checkDay();const d=p==='today'?dayWIB():p==='yesterday'?offsetDay(-1):p;if(!allowed(d)){refreshHybrid();throw Error('Pilih tanggal dalam 7 hari terakhir.');}++globalImportVersion;followToday=p==='today';hybridDay=d;refreshHybrid();}catch(e){globalStatus(e.message,'error');}}
+function mergePair(map,conflicts,key,value){key=normalizeP2MIHOrderId(String(key).replace(/^Order\s*:\s*/i,''));value=String(value??'').trim();if(!/^LIT-[A-Z0-9-]+$/.test(key)||!value||conflicts.has(key))return false;if(map.has(key)&&map.get(key)!==value){map.delete(key);conflicts.add(key);}else map.set(key,value);return true;}
+function addDated(h,d,key,value,stats){if(!allowed(d)){stats.skipped++;return;}const v=bucket(h,d);if(mergePair(v.map,v.conflicts,key,value))stats.count++;}
+function parseSmart(text,h,fallback,stats){for(const line of text.split(/\r?\n/)){let cells=line.includes('\t')?line.split('\t'):line.trim().replace(/^\|\s*|\s*\|$/g,'').split('|');cells=cells.map(v=>v.trim());const idx=cells.findIndex(v=>/^Order\s*:\s*LIT-/i.test(v));if(idx>=0&&cells.length>idx+6)addDated(h,dateOf(cells[0])||fallback,cells[idx],cells[idx+6],stats);else if(cells.length===2)addDated(h,fallback,cells[0],cells[1],stats);}}
+function collectDated(rows,h,fallback,stats){const order=detectP2MIHOrderColumn(rows),user=detectP2MIHUserIdColumn(rows);if(order<0||user<0||order===user)return;let dateCol=-1;for(const row of rows.slice(0,40)){const i=row.findIndex(v=>/^(TANGGAL|DATE|WAKTU|TIMESTAMP|CREATED AT)$/.test(normalizeP2MIHHeader(v)));if(i>=0){dateCol=i;break;}}for(const row of rows){if(!/^LIT-[A-Z0-9-]+$/.test(normalizeP2MIHOrderId(row[order])))continue;const d=dateOf(row[dateCol>=0?dateCol:0]);if(dateCol>=0&&!d){stats.skipped++;continue;}addDated(h,d||fallback,row[order],row[user],stats);}}
+async function commitHistory(h,stats){history=h;await persist();refreshHybrid();if(stats)globalStatus(document.getElementById('globalZonamainStatus').textContent+` | ${stats.count} diproses, ${stats.skipped} dilewati (tanggal di luar periode / tidak valid)`,stats.skipped?'warning':'success');}
+async function smartPaste(){try{await hybridReady;await checkDay();++globalImportVersion;const h=cloneHistory(),stats={count:0,skipped:0};parseSmart(document.getElementById('hybridPaste').value,h,hybridDay,stats);if(!stats.count)throw Error('Tidak ada pasangan valid dalam periode 7 hari. Dilewati: '+stats.skipped);await commitHistory(h,stats);document.getElementById('hybridPaste').value='';}catch(e){globalStatus(e.message,'error');}}
+async function importGlobalZonamain(event){const files=[...event.target.files];event.target.value='';await importHybridFiles(files);}
+async function importHybridFiles(files){if(!files.length)return;try{await hybridReady;await checkDay();const version=++globalImportVersion,day=hybridDay,h=cloneHistory(),stats={count:0,skipped:0};for(const file of files){globalStatus('Membaca '+file.name+'...');if(/\.csv$/i.test(file.name))collectDated(parseDelimitedTextLite(await file.text()),h,day,stats);else{const XLSX=await ensureXLSXLoaded();const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});for(const name of wb.SheetNames)collectDated(XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:false,dateNF:'yyyy-mm-dd',blankrows:false}),h,day,stats);}}if(version!==globalImportVersion)return;if(!stats.count)throw Error('Tidak ada data valid dalam periode 7 hari. Dilewati: '+stats.skipped);await commitHistory(h,stats);}catch(e){globalStatus('Gagal import: '+e.message,'error');}}
+async function clearGlobalZonamain(){if(!confirm('Hapus database tanggal '+hybridDay+' saja?'))return;try{await hybridReady;++globalImportVersion;const h=cloneHistory();h.delete(hybridDay);await commitHistory(h);}catch(e){globalStatus(e.message,'error');}}
+let missingX=[],missingP=[];
+async function copyMissing(){const ids=[...new Set([...missingX,...missingP])].filter(k=>!hybridMap.has(normalizeP2MIHOrderId(k)));if(!ids.length){showToast('Tidak ada Order ID belum ditemukan','warning');return;}try{await navigator.clipboard.writeText(ids.join('\n'));showToast(ids.length+' Order ID disalin');}catch(e){showToast('Gagal menyalin Order ID','warning');}}
+hybridReady=new Promise((resolve,reject)=>{const req=indexedDB.open('wd-qr-hybrid-v5',1);req.onupgradeneeded=()=>req.result.createObjectStore('daily');req.onerror=()=>reject(req.error);req.onsuccess=async()=>{try{hybridDB=req.result;const saved=await dbAction('readonly',st=>st.get('history-v6'));if(saved){for(const [d,v] of saved)if(allowed(d))history.set(d,{map:new Map(v.entries),conflicts:new Set(v.conflicts)});}else{const old=await dbAction('readonly',st=>st.get('current'));if(old&&allowed(old.day))history.set(old.day,{map:new Map(old.entries),conflicts:new Set(old.conflicts)});}hybridDay=lastToday=dayWIB();await persist();await dbAction('readwrite',st=>st.delete('current'));refreshHybrid();resolve();}catch(e){reject(e);}};});
+hybridReady.catch(e=>globalStatus('Database lokal tidak tersedia: '+e.message,'error'));
+setInterval(()=>hybridReady.then(checkDay).catch(e=>globalStatus(e.message,'error')),1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)hybridReady.then(checkDay).catch(e=>globalStatus(e.message,'error'));});
+const drop=document.getElementById('hybridDrop');drop.addEventListener('dragover',e=>e.preventDefault());drop.addEventListener('drop',e=>{e.preventDefault();importHybridFiles([...e.dataTransfer.files]);});
 </script>
 </body>
 </html>
