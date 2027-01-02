@@ -2782,6 +2782,33 @@ header{padding:12px 24px;gap:14px}
   .toolbar .action-group{gap:6px}.toolbar #copy-selected,.toolbar #copy-filtered{padding:0 10px}
 }
 @media(prefers-reduced-motion:reduce){.toolbar .tabs button,.toolbar .field input,.toolbar .field select,.toolbar #copy-selected,.toolbar #copy-filtered{transition:none}}
+
+/* Tampilan indikator koneksi dan identitas warna bank/e-wallet. */
+.connection .dot{--signal:#f8cc77;position:relative;background:var(--signal);box-shadow:0 0 0 4px #f8cc771c;animation:none}
+.connection .dot.live{--signal:#53deb7;box-shadow:0 0 0 4px #53deb722;animation:wd-live-pulse 2.3s ease-out infinite}
+.connection .dot:not(.live):not(.off){animation:wd-wait-pulse 2.8s ease-in-out infinite}
+.connection .dot.off{--signal:#ffa3ac;box-shadow:0 0 0 4px #ffa3ac1f}
+@keyframes wd-live-pulse{0%,100%{box-shadow:0 0 0 3px #53deb72c,0 0 9px #53deb74a}55%{box-shadow:0 0 0 8px #53deb709,0 0 15px #53deb780}}
+@keyframes wd-wait-pulse{0%,100%{box-shadow:0 0 0 3px #f8cc7725}50%{box-shadow:0 0 0 6px #f8cc7710,0 0 9px #f8cc7740}}
+@media(prefers-reduced-motion:reduce){.connection .dot.live,.connection .dot:not(.live):not(.off){animation:none}}
+.chip.pending{background:#4b401a;color:#ffe06a;border:1px solid #9c7d31}
+.chip.bank{--bank-bg:#263955;--bank-fg:#c0d7fa;--bank-border:#435f8c;background:var(--bank-bg);color:var(--bank-fg);border:1px solid var(--bank-border);white-space:nowrap}
+.chip.bank[data-bank-tone="bca"]{--bank-bg:#173154;--bank-fg:#91c9ff;--bank-border:#326cb6}
+.chip.bank[data-bank-tone="bri"]{--bank-bg:#193553;--bank-fg:#81bcff;--bank-border:#3566a1}
+.chip.bank[data-bank-tone="bni"]{--bank-bg:#4a2b1e;--bank-fg:#ffac75;--bank-border:#b76432}
+.chip.bank[data-bank-tone="mandiri"]{--bank-bg:#192f50;--bank-fg:#ffdd74;--bank-border:#4b668f}
+.chip.bank[data-bank-tone="bsi"]{--bank-bg:#174138;--bank-fg:#80e4c4;--bank-border:#3f9785}
+.chip.bank[data-bank-tone="seabank"]{--bank-bg:#4c2a1d;--bank-fg:#ffad70;--bank-border:#b75c2a}
+.chip.bank[data-bank-tone="jago"]{--bank-bg:#48321c;--bank-fg:#ffd17c;--bank-border:#ad732e}
+.chip.bank[data-bank-tone="dana"]{--bank-bg:#173e60;--bank-fg:#7bd9ff;--bank-border:#278dc1}
+.chip.bank[data-bank-tone="gopay"]{--bank-bg:#163e46;--bank-fg:#79e3e7;--bank-border:#298e9f}
+.chip.bank[data-bank-tone="ovo"]{--bank-bg:#382951;--bank-fg:#d7b0ff;--bank-border:#895cbb}
+.chip.bank[data-bank-tone="shopeepay"]{--bank-bg:#512b26;--bank-fg:#ffab85;--bank-border:#b95740}
+.chip.bank[data-bank-tone="red"]{--bank-bg:#49252f;--bank-fg:#ffacb4;--bank-border:#a54a57}
+.chip.bank[data-bank-tone="yellow"]{--bank-bg:#473b20;--bank-fg:#ffe18a;--bank-border:#a18a3c}
+.chip.bank[data-bank-tone="green"]{--bank-bg:#233f32;--bank-fg:#a0dfae;--bank-border:#4f9168}
+.chip.bank[data-bank-tone="blue"]{--bank-bg:#263b62;--bank-fg:#afcaff;--bank-border:#5279ac}
+.chip.bank[data-bank-tone="purple"]{--bank-bg:#3b2959;--bank-fg:#d6b3ff;--bank-border:#8d65b7}
 </style><div class="wd-center-shell">
 <header><div class="brand"><div class="brand-icon" aria-hidden="true"></div><div><h1>Monitoring Withdraw</h1><div class="sub">Zonamain · WD FAILED Center</div></div></div><div class="connection"><span id="conn-dot" class="dot"></span><div><strong id="conn-title">Belum terhubung</strong><span id="conn-time" class="sub">Menunggu sumber data</span></div></div></header>
 <main>
@@ -4744,5 +4771,52 @@ const drop=document.getElementById('hybridDrop');drop.addEventListener('dragover
 })();
 </script>
 
+
+<script>
+/* Presentasi saja: beri atribut warna pada badge bank yang dibuat penghubung monitoring. */
+(function wdBankBrandPresentation(){
+  'use strict';
+  function bankTone(label){
+    const name=String(label||'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim().replace(/^BANK\s+/,'');
+    const groups=[
+      ['bca',['BCA','CENTRAL ASIA']],
+      ['bri',['BRI','RAKYAT INDONESIA','BRI SYARIAH','BANK RAKYAT INDONESIA']],
+      ['bni',['BNI','NEGARA INDONESIA']],
+      ['mandiri',['MANDIRI','MANDIRI TASPEN','MANDIRI SYARIAH']],
+      ['bsi',['BSI','SYARIAH INDONESIA']],
+      ['seabank',['SEABANK','SEA BANK']],
+      ['jago',['JAGO','JAGO SYARIAH']],
+      ['dana',['DANA']],
+      ['gopay',['GOPAY','GO PAY']],
+      ['ovo',['OVO']],
+      ['shopeepay',['SHOPEEPAY','SHOPEE PAY']],
+      ['red',['LINKAJA','LINK AJA','CIMB','CIMB NIAGA','OCBC','OCBC NISP','DBS','DIGIBANK','BTPN','SINARMAS','MEGA']],
+      ['yellow',['MAYBANK','DANAMON','ALLO BANK','ALLO','NEO','NEO COMMERCE','BNC']],
+      ['green',['PERMATA','PERMATABANK','PERMATA BANK','MUAMALAT','BANK MUAMALAT','BPD DIY','BJB SYARIAH','HI BANK','HIBANK']],
+      ['blue',['BTN','BTN SYARIAH','TABUNGAN NEGARA','BJB','BPD','BCA DIGITAL','BLU','PANIN','PANINBANK','UOB','JENIUS','BTPN JENIUS','J TRUST','JTRUST','SBI','BANK SAQU','SAQU']],
+      ['purple',['NOBU','NATIONALNOBU','NATIONAL NOBU','SUPERBANK','SUPER BANK']]
+    ];
+    // Cocokkan nama utuh, bukan substring acak. Nama tak dikenal memakai warna netral.
+    for(const [tone,aliases] of groups)if(aliases.includes(name))return tone;
+    return '';
+  }
+  function init(){
+    const host=document.getElementById('wd-monitor-host');
+    const rows=host?.shadowRoot?.getElementById('rows');
+    if(!rows)return;
+    function styleBanks(){
+      rows.querySelectorAll('.chip.bank').forEach(el=>{
+        const tone=bankTone(el.textContent);
+        if(tone){if(el.dataset.bankTone!==tone)el.dataset.bankTone=tone;}
+        else if(el.hasAttribute('data-bank-tone'))el.removeAttribute('data-bank-tone');
+      });
+    }
+    styleBanks();
+    new MutationObserver(styleBanks).observe(rows,{childList:true,subtree:true,characterData:true});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init,{once:true});
+  else init();
+})();
+</script>
 </body>
 </html>
